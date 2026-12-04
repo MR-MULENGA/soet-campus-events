@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOET Campus Events</title>
+<style>
+:root{--bg:#f3f6f4;--ink:#16231d;--green:#0f4c3a;--gold:#f2b705;--line:#cfd9d3;--card:#fff;--red:#b3261e}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 Georgia,"Times New Roman",serif;background:var(--bg);color:var(--ink)}
+header{background:var(--green);color:#fff;padding:20px 5vw;display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
+h1{margin:0;font-size:1.6rem}#who{font:14px system-ui,sans-serif;display:flex;gap:12px;align-items:center}
+#who button{background:none;border:1px solid #fff;color:#fff;padding:6px 12px;border-radius:4px;cursor:pointer}
+nav{display:flex;gap:4px;padding:0 5vw;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto}
+nav button{font:15px system-ui,sans-serif;border:0;background:none;padding:14px 16px;cursor:pointer;border-bottom:3px solid transparent;color:var(--ink);white-space:nowrap}
+nav button.on{border-color:var(--gold);font-weight:700}
+main{padding:24px 5vw;max-width:960px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px;margin-bottom:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center}
+.meta{font:14px system-ui,sans-serif;color:#4d6157}
+button.go{font:600 14px system-ui,sans-serif;background:var(--gold);border:0;padding:9px 16px;border-radius:4px;cursor:pointer;color:var(--ink)}
+button.go:disabled{opacity:.5;cursor:not-allowed}
+button.link{background:none;border:0;color:var(--green);text-decoration:underline;cursor:pointer;font:14px system-ui,sans-serif;padding:0}
+input,select,textarea{font:15px system-ui,sans-serif;padding:9px;border:1px solid var(--line);border-radius:4px;width:100%;margin:4px 0 10px}
+label{font:600 13px system-ui,sans-serif}
+table{width:100%;border-collapse:collapse;font:14px system-ui,sans-serif}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);padding:12px 20px;border-radius:6px;color:#fff;font:15px system-ui,sans-serif;display:none;z-index:9}
+.empty{color:#4d6157;font-style:italic}.login{max-width:400px;margin:30px auto}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+</style></head><body>
+<header><h1>SOET Campus Events</h1><div id="who"></div></header>
+<nav id="tabs"></nav><main id="view"></main><div class="toast" id="toast"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const TABS={admin:["Events","New event","Feedback","Notifications","Registrations","Students"],
+            student:["Events","Feedback","Notifications","My registrations"]};
+let user=null,tab="Events",signup=false;
+async function api(path,method="GET",body){
+  let r;
+  try{r=await fetch("/api/"+path,{method,headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined})}
+  catch(e){toast("Cannot reach the server. Is app.py running?",true);throw e}
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){
+    if(r.status===401&&!/^(login|signup)/.test(path)){user=null;render()}
+    toast(d.error||"Request failed",true);throw new Error(d.error||"Request failed")
+  }
+  return d;
+}
+function toast(m,bad){const t=$("#toast");t.textContent=m;t.style.background=bad?"var(--red)":"var(--green)";t.style.display="block";clearTimeout(t.h);t.h=setTimeout(()=>t.style.display="none",3500)}
+function loginView(){
+  $("#who").innerHTML="";$("#tabs").innerHTML="";
+  $("#view").innerHTML=`<div class="card login"><h2 style="margin-top:0">${signup?"Create a student account":"Log in"}</h2>
+  ${signup?'<label>Full name</label><input id="nm" autocomplete="name">':""}
+  <label>Email</label><input id="em" type="email" autocomplete="email">
+  <label>Password</label><input id="pw" type="password" autocomplete="${signup?"new-password":"current-password"}">
+  <button class="go" id="${signup?"su":"li"}">${signup?"Sign up":"Log in"}</button>
+  <p class="meta"><button class="link" id="sw">${signup?"I already have an account":"New student? Create an account"}</button></p>
+  <p class="meta">The school admin logs in here too, with the admin account.</p></div>`;
+}
+function render(){
+  if(!user){loginView();return}
+  $("#who").innerHTML=`<span>${esc(user.name)} (${user.role==="admin"?"school admin":"student"})</span><button id="lo">Log out</button>`;
+  if(!TABS[user.role].includes(tab))tab="Events";
+  $("#tabs").innerHTML=TABS[user.role].map(t=>`<button class="${t===tab?"on":""}" data-t="${t}">${t}</button>`).join("");
+  show();
+}
+$("#tabs").onclick=e=>{if(e.target.dataset.t){tab=e.target.dataset.t;render()}};
+const table=(head,rows)=>rows.length?`<div class="card"><table><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table></div>`:null;
+async function show(){
+  const v=$("#view"),admin=user.role==="admin";
+  try{
+    if(tab==="Events"){
+      const [ev,regs]=await Promise.all([api("events"),api("registrations")]);
+      const mine=new Set(regs.map(r=>r.event_id));
+      v.innerHTML=ev.length?ev.map(e=>{const full=e.registered>=e.capacity,done=mine.has(e.event_id);
+        const btn=admin?"":`<button class="go" data-reg="${e.event_id}" ${full||done?"disabled":""}>${done?"Registered":full?"Event full":"Register"}</button>`;
+        return `<div class="card"><div class="row"><div><strong>${esc(e.title)}</strong><div class="meta">${esc(e.event_date)} at ${esc(e.venue)} | ${e.registered}/${e.capacity} registered${e.avg_rating?` | rated ${e.avg_rating}/5`:""}</div></div>${btn}</div><p>${esc(e.description)}</p></div>`}).join("")
+        :`<p class="empty">No events yet.${admin?" Create the first one in New event.":" Check back soon."}</p>`;
+    }else if(tab==="New event"){
+      v.innerHTML=`<div class="card"><label>Title</label><input id="t"><label>Description</label><textarea id="d" rows="2"></textarea><label>Date</label><input id="dt" type="date"><label>Venue</label><input id="vn"><label>Capacity</label><input id="cp" type="number" min="1" value="50"><button class="go" id="mk">Create event</button></div>`;
+    }else if(tab==="Feedback"){
+      const f=await api("feedback");let form="";
+      if(!admin){const regs=await api("registrations");
+        form=regs.length?`<div class="card"><label>Event</label><select id="fe">${regs.map(r=>`<option value="${r.event_id}">${esc(r.event)}</option>`).join("")}</select><label>Rating</label><select id="fr"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select><label>Comment</label><textarea id="fc" rows="2"></textarea><button class="go" id="sf">Send feedback</button></div>`:'<p class="empty">Register for an event first, then you can leave feedback here.</p>'}
+      v.innerHTML=form+(table(["Student","Event","Rating","Comment"],f.map(x=>[x.student,x.event,x.rating+"/5",x.comment]))||'<p class="empty">No feedback yet.</p>');
+    }else if(tab==="Notifications"){
+      const n=await api("notifications");v.innerHTML=n.length?n.map(x=>`<div class="card">${esc(x.message)}<div class="meta">${esc(x.created_at)}</div></div>`).join(""):'<p class="empty">Nothing new.</p>';
+    }else if(tab==="Registrations"||tab==="My registrations"){
+      const r=await api("registrations");v.innerHTML=table(["Student","Event","Date"],r.map(x=>[x.student,x.event,x.event_date]))||'<p class="empty">No registrations yet. Register for an event from the Events tab.</p>';
+    }else{
+      const s=await api("students");v.innerHTML=table(["Name","Email","Department"],s.map(x=>[x.name,x.email,x.department]))||'<p class="empty">No students yet.</p>';
+    }
+  }catch(e){if(user)v.innerHTML='<p class="empty">Could not load this page.</p>'}
+}
+$("#who").onclick=async e=>{if(e.target.id==="lo"){await api("logout","POST").catch(()=>{});user=null;tab="Events";render()}};
+$("#view").onclick=async e=>{
+  const id=e.target.id;
+  try{
+    if(id==="sw"){signup=!signup;loginView()}
+    if(id==="li"||id==="su"){
+      user=await api(id==="li"?"login":"signup","POST",{name:$("#nm")?.value,email:$("#em").value,password:$("#pw").value});
+      toast("Welcome, "+user.name);render()}
+    if(e.target.dataset.reg){await api("register","POST",{event_id:Number(e.target.dataset.reg)});toast("Registered!");show()}
+    if(id==="mk"){await api("events","POST",{title:$("#t").value,description:$("#d").value,event_date:$("#dt").value,venue:$("#vn").value,capacity:$("#cp").value});toast("Event created");tab="Events";render()}
+    if(id==="sf"){await api("feedback","POST",{event_id:Number($("#fe").value),rating:$("#fr").value,comment:$("#fc").value});toast("Feedback sent");show()}
+  }catch(_){}
+};
+$("#view").onkeydown=e=>{if(e.key==="Enter"&&["em","pw","nm"].includes(e.target.id))$("#li,#su").click()};
+api("me").then(u=>{user=u;render()}).catch(()=>{user=null;loginView()});
+</script></body></html>
